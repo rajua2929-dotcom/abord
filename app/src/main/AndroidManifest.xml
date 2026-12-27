@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-<application android:label="Abord" android:icon="@drawable/icon">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="Abord" android:icon="@drawable/icon" android:allowBackup="false">
+        <activity
+            android:name=".AiSettingsActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <service
             android:name=".AbordService"
             android:label="Abord"
@@ -9,9 +14,19 @@
             <intent-filter>
                 <action android:name="android.view.InputMethod" />
             </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method" />
+        </service>
+        <service
+            android:name=".AbordAccessibilityService"
+            android:label="Abord Screen Read"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
             <meta-data
-                android:name="android.view.im"
-                android:resource="@xml/method" />
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
         </service>
     </application>
 </manifest>
