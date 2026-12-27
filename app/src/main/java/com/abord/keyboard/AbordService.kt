@@ -22,6 +22,7 @@ class AbordService : InputMethodService() {
     private var page = 0
     private var request = 0
     private var loading = false
+    private lateinit var typingView: View
     private lateinit var keys: View
 
     // পরে AI যোগ হলে এই অংশ থেকেই নতুন ৩টা সাজেশন আসবে
@@ -70,10 +71,28 @@ class AbordService : InputMethodService() {
         shot.setOnClickListener { shoot() }
         place(panel, shot, 460, 665, 475, 120)
 
+        // উপরের বাম কোণা: টাইপিং কিবোর্ড
+        val typing = TypingKeyboard(this, width, {
+            showTyping(false)
+        }, {
+            startActivity(Intent(this, AiSettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }).view
+        val open = TextView(this)
+        open.text = "ABC"
+        open.textSize = 14f
+        open.setTextColor(Color.WHITE)
+        open.gravity = Gravity.CENTER
+        open.setOnClickListener { showTyping(true) }
+        place(panel, open, 0, 0, 155, 165)
+        typingView = typing
+
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
         root.setPadding(0, 0, 0, (48 * screen.density).toInt())
         root.addView(panel, FrameLayout.LayoutParams(px(1251), px(800), Gravity.CENTER_HORIZONTAL))
+        root.addView(typing, FrameLayout.LayoutParams(px(1251), px(800), Gravity.CENTER_HORIZONTAL))
+        showTyping(false)
         return root
     }
 
@@ -94,6 +113,11 @@ class AbordService : InputMethodService() {
             return
         }
         ask(begin(), screen, null)
+    }
+
+    private fun showTyping(show: Boolean) {
+        typingView.visibility = if (show) View.VISIBLE else View.GONE
+        keys.visibility = if (show) View.GONE else View.VISIBLE
     }
 
     private fun shoot() {
