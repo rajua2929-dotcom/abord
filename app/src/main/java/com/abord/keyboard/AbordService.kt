@@ -1,22 +1,28 @@
 package com.abord.keyboard
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 
 class AbordService : InputMethodService() {
     private var width = 0
     private val replyViews = mutableListOf<TextView>()
     private var page = 0
+    private var request = 0
+    private var loading = false
 
-    // পরে AI যোগ হলে এই অংশ থেকেই নতুন ৩টা সাজেশন আসবে
     private val presets = listOf(
         listOf("হ্যাঁ ফ্রি আছি", "আজ একটু ব্যস্ত", "৫টার পর ফ্রি হব"),
         listOf("ঠিক আছে", "একটু পরে জানাচ্ছি", "কাল কথা বলি?"),
@@ -47,8 +53,14 @@ class AbordService : InputMethodService() {
         }
         // ডান কোণা: নতুন সাজেশন
         iconButton(panel, R.drawable.ic_refresh, "নতুন সাজেশন", 1051, 645, 200, 155) {
-            page = (page + 1) % presets.size
-            showSuggestions(presets[page])
+            generate()
+        }
+        // উপরের ডান কোণা: Settings
+        iconButton(panel, R.drawable.ic_settings, "Settings", 1096, 0, 155, 165) {
+            startActivity(
+                Intent(this, AiSettingsActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
 
         val root = FrameLayout(this)
@@ -58,24 +70,63 @@ class AbordService : InputMethodService() {
         return root
     }
 
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        if (!restarting) {
+            request++
+            loading = false
+            showSuggestions(presets[page])
+        }
+    }
+
+    private fun generate() {
+        if (loading) return
+        val screen = AbordAccessibilityService.instance?.incoming()
+        if (screen.isNullOrBlank()) {
+            fallback(if (screen == null) "Screen Read OFF" else "মেসেজ পাওয়া যায়নি")
+            return
+        }
+        loading = true
+        val id = ++request
+        showSuggestions(listOf("…", "…", "…"))
+        Thread {
+            val result = runCatching { Ai.suggest(applicationContext, screen) }
+            Handler(Looper.getMainLooper()).post {
+                if (id == request) {
+                    loading = false
+                    result.onSuccess { showSuggestions(it) }
+                        .onFailure { fallback("AI পাওয়া যায়নি: ${it.message}") }
+                }
+            }
+        }.start()
+    }
+
+    private fun fallback(reason: String) {
+        page = (page + 1) % presets.size
+        showSuggestions(presets[page])
+        Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
+    }
+
     private fun showSuggestions(list: List<String>) {
         replyViews.zip(list).forEach { (view, message) -> view.text = message }
     }
 
     private fun px(value: Int) = value * width / 1251
 
-    private fun replyBar(panel: FrameLayout, number: Int, color: String,
-                         x: Int, y: Int, w: Int, h: Int) {
+    private fun replyBar(
+        panel: FrameLayout, number: Int, color: String,
+        x: Int, y: Int, w: Int, h: Int
+    ) {
         val text = TextView(this)
-        text.textSize = 14f
+        text.textSize = 12f
         text.setTextColor(Color.WHITE)
         text.gravity = Gravity.CENTER
-        text.maxLines = 1
+        text.maxLines = 2
         text.ellipsize = TextUtils.TruncateAt.END
         text.includeFontPadding = false
         text.setPadding(px(170), 0, px(170), 0)
         text.setOnClickListener {
-            currentInputConnection?.commitText(text.text, 1)
+            if (!loading) currentInputConnection?.commitText(text.text, 1)
         }
         place(panel, text, x, y, w, h)
         replyViews.add(text)
@@ -94,8 +145,10 @@ class AbordService : InputMethodService() {
         place(panel, badge, x + 90, y + (h - 64) / 2, 64, 64)
     }
 
-    private fun iconButton(panel: FrameLayout, icon: Int, label: String,
-                           x: Int, y: Int, w: Int, h: Int, action: () -> Unit) {
+    private fun iconButton(
+        panel: FrameLayout, icon: Int, label: String,
+        x: Int, y: Int, w: Int, h: Int, action: () -> Unit
+    ) {
         val button = ImageView(this)
         button.setImageResource(icon)
         button.contentDescription = label
