@@ -10,11 +10,11 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.Toast
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 
 class AbordService : InputMethodService() {
     private var width = 0
@@ -22,7 +22,9 @@ class AbordService : InputMethodService() {
     private var page = 0
     private var request = 0
     private var loading = false
+    private lateinit var keys: View
 
+    // পরে AI যোগ হলে এই অংশ থেকেই নতুন ৩টা সাজেশন আসবে
     private val presets = listOf(
         listOf("হ্যাঁ ফ্রি আছি", "আজ একটু ব্যস্ত", "৫টার পর ফ্রি হব"),
         listOf("ঠিক আছে", "একটু পরে জানাচ্ছি", "কাল কথা বলি?"),
@@ -35,6 +37,7 @@ class AbordService : InputMethodService() {
         replyViews.clear()
 
         val panel = FrameLayout(this)
+        keys = panel
         val image = ImageView(this)
         image.setImageResource(R.drawable.panel)
         image.scaleType = ImageView.ScaleType.FIT_XY
@@ -57,11 +60,15 @@ class AbordService : InputMethodService() {
         }
         // উপরের ডান কোণা: Settings
         iconButton(panel, R.drawable.ic_settings, "Settings", 1096, 0, 155, 165) {
-            startActivity(
-                Intent(this, AiSettingsActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            startActivity(Intent(this, AiSettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+
+        // নিচের মাঝখান (স্পেস বারের জায়গা): স্ক্রিনশট থেকে রিপ্লাই
+        val shot = View(this)
+        shot.contentDescription = "স্ক্রিনশট থেকে রিপ্লাই"
+        shot.setOnClickListener { shoot() }
+        place(panel, shot, 460, 665, 475, 120)
 
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
@@ -86,11 +93,41 @@ class AbordService : InputMethodService() {
             fallback(if (screen == null) "Screen Read OFF" else "মেসেজ পাওয়া যায়নি")
             return
         }
+        ask(begin(), screen, null)
+    }
+
+    private fun shoot() {
+        if (loading) return
+        if (!Ai.prefs(this).getBoolean("shot", false)) {
+            Toast.makeText(this, "Settings-এ Screenshot Reply অন করুন", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val service = AbordAccessibilityService.instance
+        if (service == null) {
+            fallback("Screen Read OFF")
+            return
+        }
+        val place = IntArray(2)
+        keys.getLocationOnScreen(place)
+        val id = begin()
+        service.screenshot(place[1]) { image ->
+            if (id != request) return@screenshot
+            if (image == null) {
+                loading = false
+                fallback("Screenshot নেওয়া যায়নি (Android 11+ লাগবে)")
+            } else ask(id, "Reply to the latest incoming message in this screenshot.", image)
+        }
+    }
+
+    private fun begin(): Int {
         loading = true
-        val id = ++request
         showSuggestions(listOf("…", "…", "…"))
+        return ++request
+    }
+
+    private fun ask(id: Int, screen: String, image: String?) {
         Thread {
-            val result = runCatching { Ai.suggest(applicationContext, screen) }
+            val result = runCatching { Ai.suggest(applicationContext, screen, image) }
             Handler(Looper.getMainLooper()).post {
                 if (id == request) {
                     loading = false
@@ -113,10 +150,8 @@ class AbordService : InputMethodService() {
 
     private fun px(value: Int) = value * width / 1251
 
-    private fun replyBar(
-        panel: FrameLayout, number: Int, color: String,
-        x: Int, y: Int, w: Int, h: Int
-    ) {
+    private fun replyBar(panel: FrameLayout, number: Int, color: String,
+                         x: Int, y: Int, w: Int, h: Int) {
         val text = TextView(this)
         text.textSize = 12f
         text.setTextColor(Color.WHITE)
@@ -145,10 +180,8 @@ class AbordService : InputMethodService() {
         place(panel, badge, x + 90, y + (h - 64) / 2, 64, 64)
     }
 
-    private fun iconButton(
-        panel: FrameLayout, icon: Int, label: String,
-        x: Int, y: Int, w: Int, h: Int, action: () -> Unit
-    ) {
+    private fun iconButton(panel: FrameLayout, icon: Int, label: String,
+                           x: Int, y: Int, w: Int, h: Int, action: () -> Unit) {
         val button = ImageView(this)
         button.setImageResource(icon)
         button.contentDescription = label
