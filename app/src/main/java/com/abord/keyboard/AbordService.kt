@@ -1,7 +1,9 @@
 package com.abord.keyboard
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
@@ -11,10 +13,20 @@ import android.widget.TextView
 
 class AbordService : InputMethodService() {
     private var width = 0
+    private val replyViews = mutableListOf<TextView>()
+    private var page = 0
+
+    // পরে AI যোগ হলে এই অংশ থেকেই নতুন ৩টা সাজেশন আসবে
+    private val presets = listOf(
+        listOf("হ্যাঁ ফ্রি আছি", "আজ একটু ব্যস্ত", "৫টার পর ফ্রি হব"),
+        listOf("ঠিক আছে", "একটু পরে জানাচ্ছি", "কাল কথা বলি?"),
+        listOf("দারুণ!", "আচ্ছা, বুঝেছি", "কী প্ল্যান বল")
+    )
 
     override fun onCreateInputView(): View {
         val screen = resources.displayMetrics
         width = minOf(screen.widthPixels, screen.heightPixels)
+        replyViews.clear()
 
         val panel = FrameLayout(this)
         val image = ImageView(this)
@@ -22,19 +34,22 @@ class AbordService : InputMethodService() {
         image.scaleType = ImageView.ScaleType.FIT_XY
         panel.addView(image, FrameLayout.LayoutParams(px(1251), px(800)))
 
-        // ছবির ভেতরের জায়গা: বাম, উপর, চওড়া, উচ্চতা
-        reply(panel, "হ্যাঁ ফ্রি আছি", 150, 180, 978, 120)
-        reply(panel, "আজ একটু ব্যস্ত", 150, 342, 978, 122)
-        reply(panel, "৫টার পর ফ্রি হব", 215, 505, 845, 123)
+        // বার: x, y, w, h
+        replyBar(panel, 1, "#38D5FF", 150, 180, 978, 120)
+        replyBar(panel, 2, "#D76BFF", 150, 342, 978, 122)
+        replyBar(panel, 3, "#38D5FF", 215, 505, 845, 123)
+        showSuggestions(presets[page])
 
-        // নিচের মাঝের বাটন: কিবোর্ড বদলানো
-        val change = View(this)
-        change.contentDescription = "Keyboard bodlan"
-        change.setOnClickListener {
+        // বাম কোণা: কিবোর্ড বদলানো
+        iconButton(panel, R.drawable.ic_switch, "কিবোর্ড বদলান", 0, 645, 200, 155) {
             val manager = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             manager.showInputMethodPicker()
         }
-        place(panel, change, 460, 665, 475, 120)
+        // ডান কোণা: নতুন সাজেশন
+        iconButton(panel, R.drawable.ic_refresh, "নতুন সাজেশন", 1051, 645, 200, 155) {
+            page = (page + 1) % presets.size
+            showSuggestions(presets[page])
+        }
 
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
@@ -43,18 +58,51 @@ class AbordService : InputMethodService() {
         return root
     }
 
+    private fun showSuggestions(list: List<String>) {
+        replyViews.zip(list).forEach { (view, message) -> view.text = message }
+    }
+
     private fun px(value: Int) = value * width / 1251
 
-    private fun reply(panel: FrameLayout, message: String, x: Int, y: Int, w: Int, h: Int) {
-        val view = TextView(this)
-        view.text = message
-        view.textSize = 14f
-        view.setTextColor(Color.WHITE)
-        view.gravity = Gravity.CENTER
-        view.setOnClickListener {
-            currentInputConnection?.commitText(message, 1)
+    private fun replyBar(panel: FrameLayout, number: Int, color: String,
+                         x: Int, y: Int, w: Int, h: Int) {
+        val text = TextView(this)
+        text.textSize = 14f
+        text.setTextColor(Color.WHITE)
+        text.gravity = Gravity.CENTER
+        text.maxLines = 1
+        text.ellipsize = TextUtils.TruncateAt.END
+        text.includeFontPadding = false
+        text.setPadding(px(170), 0, px(170), 0)
+        text.setOnClickListener {
+            currentInputConnection?.commitText(text.text, 1)
         }
-        place(panel, view, x, y, w, h)
+        place(panel, text, x, y, w, h)
+        replyViews.add(text)
+
+        val badge = TextView(this)
+        badge.text = number.toString()
+        badge.textSize = 10f
+        badge.setTextColor(Color.parseColor(color))
+        badge.gravity = Gravity.CENTER
+        badge.includeFontPadding = false
+        badge.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#CC0B1020"))
+            setStroke(px(5), Color.parseColor(color))
+        }
+        place(panel, badge, x + 90, y + (h - 64) / 2, 64, 64)
+    }
+
+    private fun iconButton(panel: FrameLayout, icon: Int, label: String,
+                           x: Int, y: Int, w: Int, h: Int, action: () -> Unit) {
+        val button = ImageView(this)
+        button.setImageResource(icon)
+        button.contentDescription = label
+        button.scaleType = ImageView.ScaleType.FIT_CENTER
+        button.setPadding(px(40), px(20), px(40), px(10))
+        button.setOnClickListener { action() }
+        place(panel, button, x, y, w, h)
     }
 
     private fun place(panel: FrameLayout, view: View, x: Int, y: Int, w: Int, h: Int) {
