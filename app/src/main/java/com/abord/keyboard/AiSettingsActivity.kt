@@ -190,6 +190,14 @@ class AiSettingsActivity : Activity() {
             Toast.makeText(this, "সেভ হয়েছে", Toast.LENGTH_SHORT).show()
         })
 
+        val about = card(page, "ABOUT")
+        about.add(label("Abord is an AI Powered keyboard app designed to make everyday writing " +
+            "faster and more effortless. Created by Mohammad Ali Raju, an expatriate tech " +
+            "enthusiast, it was built to bring smarter typing workflows to daily " +
+            "communication. Thank you for using Abord."))
+        about.add(label("Contact: mohammadaliraju14@gmail.com", cyan).apply { setTextIsSelectable(true) })
+        about.add(label("© 2026 Mohammad Ali Raju. All rights reserved.", purple, 12f))
+
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
             setBackgroundColor(Color.parseColor("#0A0F18"))
