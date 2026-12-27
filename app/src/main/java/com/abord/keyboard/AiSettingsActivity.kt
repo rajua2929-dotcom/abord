@@ -10,15 +10,8 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.text.method.PasswordTransformationMethod
-import android.view.Gravity
 import android.view.View
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.PopupMenu
-import android.widget.ScrollView
-import android.widget.Switch
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 
 class AiSettingsActivity : Activity() {
     private val cyan = Color.parseColor("#38D5FF")
@@ -35,12 +28,7 @@ class AiSettingsActivity : Activity() {
 
     private fun LinearLayout.add(view: View, weight: Float = 0f) {
         val width = if (weight > 0) 0 else LinearLayout.LayoutParams.MATCH_PARENT
-        addView(
-            view,
-            LinearLayout.LayoutParams(width, -2, weight).apply {
-                setMargins(dp(3), dp(5), dp(3), dp(5))
-            }
-        )
+        addView(view, LinearLayout.LayoutParams(width, -2, weight).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) })
     }
 
     private fun label(value: String, color: Int = Color.WHITE, size: Float = 14f) = TextView(this).apply {
@@ -50,7 +38,7 @@ class AiSettingsActivity : Activity() {
     }
 
     private fun button(value: String, color: Int, action: () -> Unit) = label(value).apply {
-        gravity = Gravity.CENTER
+        gravity = android.view.Gravity.CENTER
         minHeight = dp(48)
         background = box(color)
         setOnClickListener { action() }
@@ -68,16 +56,9 @@ class AiSettingsActivity : Activity() {
         background = box(Color.GRAY)
     }
 
-    private fun row(views: List<View>) = LinearLayout(this).apply {
-        views.forEach { add(it, 1f) }
-    }
+    private fun row(views: List<View>) = LinearLayout(this).apply { views.forEach { add(it, 1f) } }
 
-    private fun chips(
-        options: List<String>,
-        start: String,
-        color: Int,
-        pick: (String) -> Unit
-    ): LinearLayout {
+    private fun chips(options: List<String>, start: String, color: Int, pick: (String) -> Unit): LinearLayout {
         val views = mutableListOf<TextView>()
         fun paint(selected: String) = views.forEach {
             val on = it.text.toString() == selected
@@ -105,7 +86,6 @@ class AiSettingsActivity : Activity() {
         var mode = Ai.get(this, "mode", "ফ্রেন্ডলি")
         var gender = Ai.get(this, "gender", "Neutral")
         var fallback = Ai.get(this, "fallback", "Auto")
-        var testing = false
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -114,6 +94,12 @@ class AiSettingsActivity : Activity() {
         page.add(button("←  ABORD AI SETTINGS", cyan) { finish() })
         status = button("", cyan) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         page.add(status)
+        page.add(Switch(this).apply {
+            text = "Screenshot Reply (স্পেস বার বাটন)"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("shot", false)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("shot", on).apply() }
+        })
 
         val api = card(page, "API & CONNECTION")
         val base = input("Base URL (https://.../v1)", Ai.get(this, "base"))
@@ -128,27 +114,21 @@ class AiSettingsActivity : Activity() {
         }
         fun load() {
             base.visibility = if (provider == "Custom") View.VISIBLE else View.GONE
-            model.setText(
-                Ai.get(
-                    this,
-                    "model_$provider",
-                    Ai.providers.getValue(provider).models.firstOrNull() ?: ""
-                )
-            )
+            model.setText(Ai.get(this, "model_$provider", Ai.providers.getValue(provider).models.firstOrNull() ?: ""))
             key.setText(Ai.get(this, "key_$provider"))
             light(prefs.getBoolean("ok_$provider", false))
         }
         api.add(chips(Ai.providers.keys.toList(), provider, cyan) { provider = it; load() })
         api.add(base)
         api.add(model)
-        api.add(button("Model ▾", Color.GRAY) {
+        api.add(button("Model বাছুন ▾", Color.GRAY) {
             val menu = PopupMenu(this, model)
             Ai.providers.getValue(provider).models.forEach { menu.menu.add(it) }
             menu.setOnMenuItemClickListener { model.setText(it.title); true }
             menu.show()
         })
         api.add(key)
-        api.add(button("Show / Hide", Color.GRAY) {
+        api.add(button("👁 Show / Hide", Color.GRAY) {
             key.transformationMethod = if (key.transformationMethod == null)
                 PasswordTransformationMethod.getInstance() else null
         })
@@ -159,63 +139,38 @@ class AiSettingsActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) = light(false)
         })
-        val testBtn = button("TEST & SAVE", cyan) {
-            if (testing) return@button
+        api.add(row(listOf(button("TEST & SAVE", cyan) {
             val name = provider
             val secret = key.text.toString().trim()
             val chosen = model.text.toString().trim()
             val url = if (name == "Custom") base.text.toString().trim() else Ai.providers.getValue(name).base
-            if (secret.isEmpty() || chosen.isEmpty()) {
-                light(false, "Key / Model required")
-            } else {
-                testing = true
+            if (secret.isEmpty() || chosen.isEmpty()) light(false, "Key / Model দিন")
+            else {
                 light(false, "Testing…")
                 Thread {
                     val result = runCatching { Ai.chat(url, secret, chosen, "Reply with OK.", "Test") }
                     runOnUiThread {
-                        testing = false
                         val edit = prefs.edit().putBoolean("ok_$name", result.isSuccess)
                         if (result.isSuccess) {
-                            edit.putString("provider", name)
-                                .putString("key_$name", secret)
+                            edit.putString("provider", name).putString("key_$name", secret)
                                 .putString("model_$name", chosen)
                             if (name == "Custom") edit.putString("base", url)
                         }
                         edit.apply()
-                        if (name == provider) {
-                            light(
-                                result.isSuccess,
-                                if (result.isSuccess) {
-                                    "API VALIDATED"
-                                } else {
-                                    val err = result.exceptionOrNull()
-                                    if (err?.javaClass?.simpleName == "Exception") {
-                                        err.message ?: "Failed"
-                                    } else {
-                                        "Failed: ${err?.javaClass?.simpleName ?: "Error"}"
-                                    }
-                                }
-                            )
-                        }
+                        if (name == provider) light(result.isSuccess,
+                            if (result.isSuccess) "API VALIDATED" else result.exceptionOrNull()?.javaClass?.simpleName
+                                .let { if (it == "Exception") result.exceptionOrNull()?.message ?: "Failed" else "Failed: $it" })
                     }
                 }.start()
             }
-        }
-        api.add(
-            row(
-                listOf(
-                    testBtn,
-                    button("CLEAR", purple) {
-                        prefs.edit().remove("key_$provider").remove("ok_$provider").apply()
-                        key.setText("")
-                    }
-                )
-            )
-        )
+        }, button("CLEAR", purple) {
+            prefs.edit().remove("key_$provider").remove("ok_$provider").apply()
+            key.setText("")
+        })))
 
         val reply = card(page, "AI REPLY MODE")
         reply.add(chips(listOf("প্রেমিক / প্রেমিকা", "ফ্রেন্ডলি", "অফিশিয়াল"), mode, purple) { mode = it })
-        reply.add(label("Gender"))
+        reply.add(label("আপনার Gender"))
         reply.add(chips(listOf("Male", "Female", "Neutral"), gender, cyan) { gender = it })
 
         val lang = card(page, "AUTO LANGUAGE & SCREEN CONTEXT")
@@ -229,14 +184,10 @@ class AiSettingsActivity : Activity() {
         lang.add(chips(listOf("Auto", "Bangla", "English"), fallback, cyan) { fallback = it })
 
         page.add(button("SAVE PREFERENCES", purple) {
-            prefs.edit()
-                .putString("provider", provider)
-                .putString("mode", mode)
-                .putString("gender", gender)
-                .putString("fallback", fallback)
-                .putBoolean("auto", auto.isChecked)
-                .apply()
-            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+            prefs.edit().putString("provider", provider).putString("mode", mode)
+                .putString("gender", gender).putString("fallback", fallback)
+                .putBoolean("auto", auto.isChecked).apply()
+            Toast.makeText(this, "সেভ হয়েছে", Toast.LENGTH_SHORT).show()
         })
 
         setContentView(ScrollView(this).apply {
